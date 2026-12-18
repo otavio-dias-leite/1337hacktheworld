@@ -75,7 +75,7 @@ function makeCharacterTexture(clothes:string,skin:string,hair:string){
 }
 const playerTexture=makeCharacterTexture('#9a3948','#c88f6a','#29202a');
 const playerMat=spriteMat(playerTexture);
-const player=new THREE.Mesh(new THREE.PlaneGeometry(1.65,2.35),playerMat);player.position.set(0,1.17,3);world.add(player);
+const player=new THREE.Mesh(new THREE.PlaneGeometry(1.65,2.35),playerMat);player.position.set(0,1.17,3);scene.add(player);
 player.renderOrder=3;
 const npcMats=[
  spriteMat(makeCharacterTexture('#547b62','#d3a27b','#43332a')),
@@ -207,7 +207,7 @@ function frame(now:number){
  const s=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
  const len=Math.hypot(f,s);if(len){move(s/len*dt*3.2,-f/len*dt*3.2);walk+=dt*9;const frameIndex=Math.floor(walk)%4;playerTexture.offset.x=frameIndex/4;playerTexture.repeat.set(.25,1);playerTexture.needsUpdate=true}else{playerTexture.offset.x=0}
  npcs.forEach((n,i)=>{const phase=now*.00045+i*1.5;n.position.x=-8+i*2.3+Math.sin(phase)*.55;n.position.z=(i%2?7:-7)+Math.cos(phase)*.35;const tex=(n.material as THREE.MeshBasicMaterial).map;if(tex){tex.offset.x=(Math.floor(now/220+i)%4)/4;tex.repeat.set(.25,1)}});
- const target=new THREE.Vector3(player.position.x+14,19,player.position.z+14);camera.position.lerp(target,1-Math.exp(-dt*5));camera.lookAt(player.position.x,0,player.position.z);
+ const target=new THREE.Vector3(player.position.x+14,19,player.position.z+14);camera.position.lerp(target,1-Math.exp(-dt*5));camera.lookAt(player.position.x,0,player.position.z);player.quaternion.copy(camera.quaternion);npcs.forEach(n=>n.quaternion.copy(camera.quaternion));
  if(inHouse)hint('E · SAIR');else{const h=nearestHouse(),n=nearestNode();hint(h?'E · ENTRAR: '+h.name:n?'E · INTERAGIR: '+n.name:'WASD · MOVER   R · SCAN   E · INTERAGIR')}
  renderer.render(scene,camera);
 }
