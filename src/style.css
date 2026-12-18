@@ -2,7 +2,7 @@
 :root{font-synthesis:none;text-rendering:geometricPrecision}
 *{box-sizing:border-box}
 html,body,#app{margin:0;width:100%;height:100%;overflow:hidden;background:#111713;color:#e9e2d0;font-family:'IBM Plex Mono',monospace}
-#world{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair}
+#world{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;background:#111713;image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair}
 #hud{position:absolute;inset:0;pointer-events:none}
 header{height:62px;display:flex;align-items:center;gap:12px;padding:0 28px;background:linear-gradient(#101711df,transparent);font:600 11px 'Barlow Condensed';letter-spacing:3px}
 .logo{font-size:30px;color:#e8bd75;letter-spacing:-1px}
