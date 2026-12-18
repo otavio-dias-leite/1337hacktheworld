@@ -181,7 +181,7 @@ function openHouse(house:typeof houseTriggers[number]){
  player.position.set(0,0,3.1); player.rotation.y=Math.PI;
  setHint('E · SAIR DA CASA'); notify('ENTROU: '+house.name);
 }
-function exitHouse(){if(!insideHouse)return;insideHouse=null;interiorRoot.visible=false;exterior.visible=true;player.position.set(0,0,3.3);setHint('');notify('VOCÊ SAIU DO INTERIOR')}
+function exitHouse(){if(!insideHouse)return;const house=insideHouse;insideHouse=null;interiorRoot.visible=false;exterior.visible=true;player.position.set(house.x,0,house.z+3.3);setHint('');notify('VOCÊ SAIU DO INTERIOR')}
 function currentColliders(){
  if(insideHouse){
   return [
