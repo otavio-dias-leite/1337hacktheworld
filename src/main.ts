@@ -10,7 +10,9 @@ scene.fog = new THREE.Fog(0x91a9a0, 38, 82);
 
 const VIEW_W = 480, VIEW_H = 270; // fixed 16:9 internal framebuffer; CSS uses nearest-neighbour scaling
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(1);\nrenderer.shadowMap.enabled=false;\nrenderer.setScissorTest(false);
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled=false;
+renderer.setScissorTest(false);
 renderer.setSize(VIEW_W, VIEW_H, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
