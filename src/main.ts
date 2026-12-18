@@ -24,7 +24,9 @@ sun.position.set(-15, 28, 12);
 scene.add(sun);
 
 // Pixel-art material pipeline: deliberately tiny hand-built palettes, nearest filtering and no mipmaps.
+const pixelTextureCache=new Map<number,THREE.CanvasTexture>();
 function pixelTexture(base:number,seed:number){
+  const cached=pixelTextureCache.get(base);if(cached)return cached;
   const size=32,canvas=document.createElement('canvas');canvas.width=size;canvas.height=size;
   const ctx=canvas.getContext('2d',{alpha:false})!;
   const r=(base>>16)&255,g=(base>>8)&255,b=base&255;
@@ -37,7 +39,7 @@ function pixelTexture(base:number,seed:number){
   const texture=new THREE.CanvasTexture(canvas);
   texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;
   texture.generateMipmaps=false;texture.colorSpace=THREE.SRGBColorSpace;
-  return texture;
+  pixelTextureCache.set(base,texture);return texture;
 }
 let materialSeed=1;
 const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ color:0xffffff, map:pixelTexture(color,materialSeed++), roughness, flatShading:true });
@@ -95,7 +97,7 @@ function makePerson(shirt:number, trousers:number, skin:number, hair:number, sca
   return {root,legs,arms};
 }
 const playerModel=makePerson(0x354b61,0x242c35,0xc48e6a,0x30221e,1.05);
-const player=playerModel.root; exterior.add(player);
+const player=playerModel.root; scene.add(player);
 player.position.set(0,0,2.5);
 addBox(player,.31,.10,.22,flat(0x9d293b),0,1.37,.01);
 
@@ -128,7 +130,7 @@ function makeHouse(x:number,z:number,index:number){
   addBox(room,.22,2.8,9,wall,-4.5,1.4,0);
   addBox(room,.22,2.8,9,wall,4.5,1.4,0);
   addBox(room,9,2.8,.22,wall,0,1.4,4.5);
-  addBox(room,9,.2,9,mat(0x4a392e),0,2.9,0);
+  // Open ceiling keeps the interior readable from the isometric camera.
   addBox(room,2.2,.75,1.0,woodMat,-1.5,.38,-1.1);
   addBox(room,1.0,1.1,.65,trim,2.4,.55,-2.2);
   addBox(room,.8,.08,.8,mat(0xb68b55),-2.5,.08,2.4);
