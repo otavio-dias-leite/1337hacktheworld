@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
+import { signInGoogle, watchUser, firebaseReady } from './firebase';
 
 const el = (id: string) => document.getElementById(id)!;
 const scene = new THREE.Scene();
@@ -51,6 +52,15 @@ addDevice('MOB-21 // DEVICE','Celular detectado nas proximidades.','phone',3,-15
 let facing=0,active:Device|null=null,cameraHacked=false;
 const keys=new Set<string>();
 let touchForward=0,touchSide=0;
+const loginButton = document.getElementById('login') as HTMLButtonElement;
+if (loginButton) {
+ loginButton.addEventListener('click', async () => {
+  try { const user = await signInGoogle(); loginButton.textContent = user.displayName || 'CONECTADO'; notify('IDENTIDADE AUTENTICADA'); }
+  catch (error) { notify(error instanceof Error ? error.message : 'Falha no login Google'); }
+ });
+ if (!firebaseReady) loginButton.title = 'Configure .env.local com as credenciais do Firebase';
+ watchUser(user => { if (user && loginButton) loginButton.textContent = user.displayName || 'CONECTADO'; });
+}
 function notify(s:string){const t=el('toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2400)}
 function selectDevice(d:Device|null){active=d;el('hint').textContent=d?'[ E ] INTERAGIR · '+d.name:''}
 function openDevice(d:Device){active=d;el('device-name').textContent=d.name;el('device-desc').textContent=d.desc;el('device').classList.add('open')}
