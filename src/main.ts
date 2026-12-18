@@ -6,24 +6,41 @@ const $ = (id: string) => document.getElementById(id)!;
 const canvas = $('world') as HTMLCanvasElement;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x91a9a0);
-scene.fog = new THREE.Fog(0x91a9a0, 34, 78);
+scene.fog = new THREE.Fog(0x91a9a0, 38, 82);
 
-const VIEW_W = 480, VIEW_H = 270;
+const VIEW_W = 480, VIEW_H = 270; // fixed 16:9 internal framebuffer; CSS uses nearest-neighbour scaling
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(1);
+renderer.setPixelRatio(1);\nrenderer.shadowMap.enabled=false;\nrenderer.setScissorTest(false);
 renderer.setSize(VIEW_W, VIEW_H, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 
-const camera = new THREE.OrthographicCamera(-12, 12, 6.75, -6.75, .1, 120);
-camera.position.set(18, 22, 18);
+const camera = new THREE.OrthographicCamera(-13, 13, 7.3125, -7.3125, .1, 120);
+camera.position.set(20, 23, 20);
 camera.lookAt(0, 0, 0);
-scene.add(new THREE.HemisphereLight(0xfff1d7, 0x53634c, 2.0));
-const sun = new THREE.DirectionalLight(0xffe0ac, 2.2);
+scene.add(new THREE.HemisphereLight(0xfff1d7, 0x53634c, 1.65));
+const sun = new THREE.DirectionalLight(0xffe0ac, 1.8);
 sun.position.set(-15, 28, 12);
 scene.add(sun);
 
-const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
+// Pixel-art material pipeline: deliberately tiny hand-built palettes, nearest filtering and no mipmaps.
+function pixelTexture(base:number,seed:number){
+  const size=32,canvas=document.createElement('canvas');canvas.width=size;canvas.height=size;
+  const ctx=canvas.getContext('2d',{alpha:false})!;
+  const r=(base>>16)&255,g=(base>>8)&255,b=base&255;
+  const hash=(x:number,y:number)=>{const n=Math.sin((x+seed*13)*127.1+(y+seed*7)*311.7)*43758.5453;return n-Math.floor(n)};
+  for(let y=0;y<size;y+=2)for(let x=0;x<size;x+=2){
+    const v=hash(x,y),shade=v>.82?1.18:v<.18?.72:.92;
+    ctx.fillStyle='rgb('+Math.min(255,Math.round(r*shade))+','+Math.min(255,Math.round(g*shade))+','+Math.min(255,Math.round(b*shade))+')';
+    ctx.fillRect(x,y,2,2);
+  }
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestFilter;
+  texture.generateMipmaps=false;texture.colorSpace=THREE.SRGBColorSpace;
+  return texture;
+}
+let materialSeed=1;
+const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ color:0xffffff, map:pixelTexture(color,materialSeed++), roughness, flatShading:true });
 const flat = (color: number) => new THREE.MeshBasicMaterial({ color });
 const grassMat = mat(0x637e45), pathMat = mat(0x8d8064), stoneMat = mat(0xaaa18a);
 const woodMat = mat(0x67452f), roofMat = mat(0x79452f), creamMat = mat(0xd7c29a);
@@ -283,7 +300,7 @@ function frame(now:number){
   [...playerModel.legs,...playerModel.arms].forEach(l=>l.rotation.x=THREE.MathUtils.damp(l.rotation.x,0,10,dt));
  }
  npcModels.forEach((n,i)=>{const t=now*.00035+i*1.7;n.root.position.x=(-8+i*2.7)+Math.sin(t)*.8;n.root.position.z=(i%2?7:-7)+Math.cos(t)*.45;n.legs[0].rotation.x=Math.sin(t*5)*.25;n.legs[1].rotation.x=-Math.sin(t*5)*.25});
- const target=new THREE.Vector3(player.position.x+13,17,player.position.z+13);
+ const target=new THREE.Vector3(player.position.x+14,19,player.position.z+14);
  camera.position.lerp(target,1-Math.exp(-dt*5));camera.lookAt(player.position.x,0,player.position.z);
  if(insideHouse){setHint('E · SAIR DA CASA')}
  else{
