@@ -106,7 +106,7 @@ makeCar(0x344c5c,-14,-4,Math.PI/2);makeCar(0x5c343b,14,5,Math.PI/2);makeCar(0x77
 // Pedestrians: distinct human models following sidewalk routes.
 type Ped={model:ReturnType<typeof human>;phase:number;speed:number;route:number;origin:THREE.Vector3;};
 const pedestrians:Ped[]=[];
-const outfits=[[0x42586a,0x202832,0xc58c6b,0x273747],[0x6c5145,0x292d35,0x8e614a,0x493b36],[0x53664d,0x252b31,0xd2a17e,0x3c5144],[0x5c5268,0x252630,0xb77d62,0x463d55],[0x8a7655,0x30333a,0x9b6d51,0x62543e]];
+const outfits:[number,number,number,number][]=[[0x42586a,0x202832,0xc58c6b,0x273747],[0x6c5145,0x292d35,0x8e614a,0x493b36],[0x53664d,0x252b31,0xd2a17e,0x3c5144],[0x5c5268,0x252630,0xb77d62,0x463d55],[0x8a7655,0x30333a,0x9b6d51,0x62543e]];
 for(let i=0;i<18;i++){
  const outfit=outfits[i%outfits.length],model=human(...outfit,.92+Math.random()*.13);
  const horizontal=i%2===0,side=i%4<2?-1:1;
