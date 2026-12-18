@@ -2,161 +2,298 @@ import * as THREE from 'three';
 import './style.css';
 import { signInGoogle, watchUser, firebaseReady } from './firebase';
 
-const el=(id:string)=>document.getElementById(id)!;
-const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x080d14);
-scene.fog=new THREE.FogExp2(0x080d14,.014);
-const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,220);
-camera.position.set(0,9,13);
-const renderer=new THREE.WebGLRenderer({canvas:el('world') as HTMLCanvasElement,antialias:true,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);
-renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;
-scene.add(new THREE.HemisphereLight(0xb8d5f2,0x20232a,2));
-const sun=new THREE.DirectionalLight(0xd5e2f5,2.1);sun.position.set(-30,55,20);scene.add(sun);
-const mat=(c:number,r=.88)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
-const basic=(c:number)=>new THREE.MeshBasicMaterial({color:c});
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(110,110),mat(0x343b40));ground.rotation.x=-Math.PI/2;ground.position.y=-.16;scene.add(ground);
+const $ = (id: string) => document.getElementById(id)!;
+const canvas = $('world') as HTMLCanvasElement;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x91a9a0);
+scene.fog = new THREE.Fog(0x91a9a0, 34, 78);
 
-function box(parent:THREE.Group|THREE.Scene,g:THREE.BufferGeometry,m:THREE.Material,x:number,y:number,z:number){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);parent.add(o);return o}
-function human(top:number,pants:number,skin:number,coat:number,scale=1){
- const root=new THREE.Group();root.scale.setScalar(scale);
- const torso=new THREE.Group();root.add(torso);
- box(torso,new THREE.CylinderGeometry(.19,.23,.48,8),mat(top),0,1.05,0);
- box(torso,new THREE.SphereGeometry(.22,10,8),mat(coat),0,1.22,0);
- const head=box(torso,new THREE.SphereGeometry(.145,12,10),mat(skin),0,1.52,0);head.scale.set(.9,1.12,.9);
- const hair=box(torso,new THREE.SphereGeometry(.15,10,8),mat(0x17191d),0,1.62,-.012);hair.scale.set(1,.55,1);
- box(torso,new THREE.BoxGeometry(.19,.055,.025),basic(0x11151b),0,1.52,-.13);
- const arms:THREE.Group[]=[];
- for(const side of [-1,1]){
-  const arm=new THREE.Group();arm.position.set(side*.25,1.28,0);torso.add(arm);arms.push(arm);
-  box(arm,new THREE.CylinderGeometry(.065,.055,.39,7),mat(coat),0,-.19,0).rotation.z=side*-.12;
-  box(arm,new THREE.SphereGeometry(.06,7,6),mat(skin),side*-.035,-.41,0);
- }
- const legs:THREE.Group[]=[];
- for(const side of [-1,1]){
-  const leg=new THREE.Group();leg.position.set(side*.105,.83,0);root.add(leg);legs.push(leg);
-  box(leg,new THREE.CylinderGeometry(.09,.075,.43,7),mat(pants),0,-.21,0);
-  box(leg,new THREE.BoxGeometry(.14,.11,.28),mat(0x171b20),0,-.44,-.055);
- }
- return {root,legs,arms,torso};
+const VIEW_W = 480, VIEW_H = 270;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+renderer.setSize(VIEW_W, VIEW_H, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+
+const camera = new THREE.OrthographicCamera(-12, 12, 6.75, -6.75, .1, 120);
+camera.position.set(18, 22, 18);
+camera.lookAt(0, 0, 0);
+scene.add(new THREE.HemisphereLight(0xfff1d7, 0x53634c, 2.0));
+const sun = new THREE.DirectionalLight(0xffe0ac, 2.2);
+sun.position.set(-15, 28, 12);
+scene.add(sun);
+
+const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
+const flat = (color: number) => new THREE.MeshBasicMaterial({ color });
+const grassMat = mat(0x637e45), pathMat = mat(0x8d8064), stoneMat = mat(0xaaa18a);
+const woodMat = mat(0x67452f), roofMat = mat(0x79452f), creamMat = mat(0xd7c29a);
+const exterior = new THREE.Group(); scene.add(exterior);
+const interiorRoot = new THREE.Group(); scene.add(interiorRoot); interiorRoot.visible = false;
+const staticColliders: THREE.Box3[] = [];
+const houseTriggers: { x:number; z:number; group:THREE.Group; interior:THREE.Group; name:string }[] = [];
+let insideHouse: typeof houseTriggers[number] | null = null;
+
+function addBox(parent: THREE.Object3D, w:number, h:number, d:number, material:THREE.Material, x:number, y:number, z:number) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), material);
+  mesh.position.set(x,y,z); parent.add(mesh); return mesh;
 }
-const playerModel=human(0x273747,0x171d27,0xb98568,0x111923,1.12);
-const player=playerModel.root;scene.add(player);
-const hoodie=box(player,new THREE.BoxGeometry(.28,.13,.12),mat(0x252d39),0,1.34,.15);hoodie.rotation.x=-.3;
-const visor=box(player,new THREE.BoxGeometry(.2,.045,.025),basic(0xff304f),0,1.55,-.135);
-const lamp=new THREE.SpotLight(0x9bcfff,28,20,Math.PI/5,.55,1.5);lamp.position.set(0,2.1,.2);lamp.target.position.set(0,1,-7);player.add(lamp,lamp.target);
+function collider(x:number,z:number,w:number,d:number) {
+  staticColliders.push(new THREE.Box3(new THREE.Vector3(x-w/2,0,z-d/2),new THREE.Vector3(x+w/2,2.8,z+d/2)));
+}
+function ground(parent:THREE.Group,w:number,d:number,material:THREE.Material,x:number,z:number,y=-.12) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w,d),material); m.rotation.x=-Math.PI/2; m.position.set(x,y,z); parent.add(m); return m;
+}
+ground(exterior,90,90,grassMat,0,0,-.22);
+ground(exterior,7,90,pathMat,0,0,-.17);
+ground(exterior,90,7,pathMat,0,0,-.16);
+ground(exterior,7,34,stoneMat,0,0,-.12);
+ground(exterior,34,7,stoneMat,0,0,-.11);
+for(let i=-12;i<=12;i++){
+  if(i%2===0) continue;
+  ground(exterior,.28,.28,flat(0xc4b99b),i*.72,0,-.095);
+  ground(exterior,.28,.28,flat(0xc4b99b),0,i*.72,-.09);
+}
 
-// Street grid, sidewalks, intersections, crossings and city blocks.
-const roadMat=mat(0x171d23),sidewalkMat=mat(0x777b79),lineMat=mat(0xd7d0b7);
-function groundPlane(w:number,d:number,m:THREE.Material,x:number,z:number,y=-.105){const o=new THREE.Mesh(new THREE.PlaneGeometry(w,d),m);o.rotation.x=-Math.PI/2;o.position.set(x,y,z);scene.add(o);return o}
-groundPlane(110,14,roadMat,0,0);groundPlane(14,110,roadMat,0,0);
-for(const p of [-10,10]){groundPlane(110,3,sidewalkMat,0,p);groundPlane(3,110,sidewalkMat,p,0)}
-for(let v=-50;v<=50;v+=4){if(Math.abs(v)<8)continue;groundPlane(1.8,.16,lineMat,v,0,-.09);groundPlane(.16,1.8,lineMat,0,v,-.09)}
-// Crosswalks at the central intersection.
-for(let i=-3;i<=3;i++){groundPlane(.72,5,lineMat,i*1.05,-8,-.08);groundPlane(.72,5,lineMat,i*1.05,8,-.08);groundPlane(5,.72,lineMat,-8,i*1.05,-.08);groundPlane(5,.72,lineMat,8,i*1.05,-.08)}
-const buildings:THREE.Group[]=[];
-const facade=[0x59616a,0x555d66,0x6c6862,0x3e4b56,0x746e66,0x49545c];
-for(let bx=-40;bx<=40;bx+=20)for(let bz=-40;bz<=40;bz+=20){
- if(Math.abs(bx)<12||Math.abs(bz)<12)continue;
- const block=new THREE.Group();scene.add(block);buildings.push(block);
- // Multiple buildings per block create real streets and varied rooflines.
- for(let j=0;j<3;j++){
-  const x=bx+(j%2?4:-4),z=bz+(j===2?5:-5),w=7+Math.random()*2,d=7+Math.random()*2,h=9+Math.random()*21;
-  const shell=box(block,new THREE.BoxGeometry(w,h,d),mat(facade[Math.floor(Math.random()*facade.length)]),x,h/2-.1,z);
-  box(block,new THREE.BoxGeometry(w+.25,.22,d+.25),mat(0x303940),x,h,z);
-  // Repeated lit windows on the street-facing facades.
-  const windowMat=[basic(0x8aa5b2),basic(0xd0b58a),basic(0x293d4a)][Math.floor(Math.random()*3)];
-  for(let floor=1;floor<h/2.5;floor++)for(let col=0;col<3;col++){
-   const wx=x-w*.32+col*w*.32,wy=floor*2.35;
-   box(block,new THREE.PlaneGeometry(1.05,1.35),windowMat,wx,wy,z+d/2+.012);
-   box(block,new THREE.PlaneGeometry(1.05,1.35),windowMat,x+w/2+.012,wy,z-d*.3+col*2.1).rotation.y=Math.PI/2;
+// Character proportions and every interactive object use the same world scale.
+function makePerson(shirt:number, trousers:number, skin:number, hair:number, scale=1) {
+  const root = new THREE.Group(); root.scale.setScalar(scale);
+  const body = new THREE.Group(); root.add(body);
+  addBox(body,.38,.48,.24,mat(shirt),0,1.02,0);
+  addBox(body,.31,.15,.25,mat(shirt),0,1.30,0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(.25,.28,.24),mat(skin)); head.position.set(0,1.55,0); body.add(head);
+  addBox(body,.27,.11,.26,mat(hair),0,1.70,-.015);
+  addBox(body,.07,.035,.018,flat(0x292b32),0,1.55,-.13);
+  const legs:THREE.Group[]=[];
+  for(const side of [-1,1]){
+    const leg=new THREE.Group(); leg.position.set(side*.105,.79,0); root.add(leg); legs.push(leg);
+    addBox(leg,.14,.42,.16,mat(trousers),0,-.2,0);
+    addBox(leg,.16,.10,.22,mat(0x302c2b),0,-.44,-.035);
   }
-  // Shopfronts and awnings at street level.
-  if(j===0){box(block,new THREE.BoxGeometry(w*.72,1.5,.08),basic(0x182a35),x,.9,z+d/2+.07);box(block,new THREE.BoxGeometry(w*.85,.22,.55),mat(0x9c3545),x,2,z+d/2+.25)}
- }
+  const arms:THREE.Group[]=[];
+  for(const side of [-1,1]){
+    const arm=new THREE.Group(); arm.position.set(side*.25,1.22,0); body.add(arm); arms.push(arm);
+    addBox(arm,.12,.38,.14,mat(shirt),0,-.17,0);
+    addBox(arm,.12,.11,.13,mat(skin),0,-.39,0);
+  }
+  return {root,legs,arms};
 }
-// Streetlights, trees, benches, bollards and parked cars.
-for(let axis=-40;axis<=40;axis+=20)for(const side of [-1,1]){
- const x=axis===0?side*8:axis,z=axis===0?side*8:axis;
- const pole=new THREE.Group();scene.add(pole);
- box(pole,new THREE.CylinderGeometry(.07,.1,4,7),mat(0x252e36),0,2,0);
- box(pole,new THREE.BoxGeometry(.8,.09,.12),mat(0x252e36),.32,3.9,0);
- const bulb=box(pole,new THREE.SphereGeometry(.13,8,6),new THREE.MeshBasicMaterial({color:0xffd99a}),.65,3.85,0);
- pole.position.set(x,0,z);
- const light=new THREE.PointLight(0xffc77d,4,9);light.position.set(x+.65,3.7,z);scene.add(light);
-}
-for(let x=-38;x<=38;x+=12)for(let z=-38;z<=38;z+=12){
- if(Math.abs(x)<13||Math.abs(z)<13)continue;
- const tree=new THREE.Group();scene.add(tree);tree.position.set(x,0,z);
- box(tree,new THREE.CylinderGeometry(.16,.22,1.5,6),mat(0x514438),0,.75,0);
- box(tree,new THREE.IcosahedronGeometry(1.05,1),mat(0x294b3c),0,2,0);
-}
-function makeCar(color:number,x:number,z:number,rot:number){
- const g=new THREE.Group();scene.add(g);g.position.set(x,0,z);g.rotation.y=rot;
- box(g,new THREE.BoxGeometry(2, .62, 3.8),mat(color,.55),0,.65,0);
- box(g,new THREE.BoxGeometry(1.55,.58,1.75),mat(0x253b4a,.35),0,1.2,-.1);
- for(const sx of [-1,1])for(const sz of [-1,1]){
-  const wheel=box(g,new THREE.CylinderGeometry(.34,.34,.18,12),mat(0x111315),sx*1,.38,sz*1.15);wheel.rotation.z=Math.PI/2;
- }
- for(const sx of [-.65,.65])box(g,new THREE.BoxGeometry(.28,.18,.06),basic(0xffd89a),sx,.65,-1.91);
- return g;
-}
-makeCar(0x344c5c,-14,-4,Math.PI/2);makeCar(0x5c343b,14,5,Math.PI/2);makeCar(0x77736a,4,14,0);
+const playerModel=makePerson(0x354b61,0x242c35,0xc48e6a,0x30221e,1.05);
+const player=playerModel.root; exterior.add(player);
+player.position.set(0,0,2.5);
+addBox(player,.31,.10,.22,flat(0x9d293b),0,1.37,.01);
 
-// Pedestrians: distinct human models following sidewalk routes.
-type Ped={model:ReturnType<typeof human>;phase:number;speed:number;route:number;origin:THREE.Vector3;};
-const pedestrians:Ped[]=[];
-const outfits:[number,number,number,number][]=[[0x42586a,0x202832,0xc58c6b,0x273747],[0x6c5145,0x292d35,0x8e614a,0x493b36],[0x53664d,0x252b31,0xd2a17e,0x3c5144],[0x5c5268,0x252630,0xb77d62,0x463d55],[0x8a7655,0x30333a,0x9b6d51,0x62543e]];
-for(let i=0;i<18;i++){
- const outfit=outfits[i%outfits.length],model=human(...outfit,.92+Math.random()*.13);
- const horizontal=i%2===0,side=i%4<2?-1:1;
- const origin=new THREE.Vector3(horizontal?-34+Math.random()*68:side*8,0,horizontal?side*8:-34+Math.random()*68);
- model.root.position.copy(origin);scene.add(model.root);
- pedestrians.push({model,phase:Math.random()*Math.PI*2,speed:1+Math.random()*.45,route:horizontal?0:1,origin});
+function makeHouse(x:number,z:number,index:number){
+  const g=new THREE.Group(); exterior.add(g); g.position.set(x,0,z);
+  const wall=mat(index%2?0xd2bd91:0xc6b18a), trim=mat(0x553b2c), roof=mat(index%2?0x70412f:0x51483b);
+  // Back and side walls; front is split to leave a real doorway.
+  addBox(g,5.2,2.8,.22,wall,0,1.4,-2.0);
+  addBox(g,.22,2.8,4.0,wall,-2.5,1.4,0);
+  addBox(g,.22,2.8,4.0,wall,2.5,1.4,0);
+  addBox(g,1.85,2.8,.22,wall,-1.675,1.4,2.0);
+  addBox(g,1.85,2.8,.22,wall,1.675,1.4,2.0);
+  // Gabled roof as two clean sloped planes.
+  const left=addBox(g,2.95,.22,4.6,roof,-1.35,3.02,0); left.rotation.z=-.47;
+  const right=addBox(g,2.95,.22,4.6,roof,1.35,3.02,0); right.rotation.z=.47;
+  addBox(g,5.25,.16,.18,trim,0,1.0,2.14);
+  addBox(g,.82,1.85,.12,trim,0,.94,2.17);
+  addBox(g,.12,1.7,.04,mat(0xc69a4b),.29,.94,2.24);
+  // Windows and flower boxes.
+  for(const sx of [-1,1]){
+    addBox(g,.66,.7,.06,mat(0x42616a),sx*1.45,1.75,2.13);
+    addBox(g,.76,.10,.18,trim,sx*1.45,1.36,2.18);
+    addBox(g,.07,.72,.08,creamMat,sx*1.45,1.75,2.18);
+  }
+  addBox(g,5.0,.18,.18,trim,0,2.8,2.0);
+  // Interior is an independent room; every house gets a usable one.
+  const room=new THREE.Group(); interiorRoot.add(room);
+  ground(room,9,9,mat(0x806b51),0,0,-.16);
+  addBox(room,9,.25,.22,wall,0,1.4,-4.5);
+  addBox(room,.22,2.8,9,wall,-4.5,1.4,0);
+  addBox(room,.22,2.8,9,wall,4.5,1.4,0);
+  addBox(room,9,2.8,.22,wall,0,1.4,4.5);
+  addBox(room,9,.2,9,mat(0x4a392e),0,2.9,0);
+  addBox(room,2.2,.75,1.0,woodMat,-1.5,.38,-1.1);
+  addBox(room,1.0,1.1,.65,trim,2.4,.55,-2.2);
+  addBox(room,.8,.08,.8,mat(0xb68b55),-2.5,.08,2.4);
+  addBox(room,.5,.75,.5,mat(0x9c754a),2.8,.38,2.5);
+  addBox(room,1.0,.08,.2,flat(0x9b2f3d),0,2.35,-4.34);
+  room.visible=false;
+  houseTriggers.push({x,z,group:g,interior:room,name:['CASA DA VILA','OFICINA','RESIDÊNCIA','LOJA','CASA DO GUARDA'][index%5]});
+  // Exterior collision leaves a doorway opening in the front wall.
+  const cx=x,cz=z;
+  collider(cx,cz-2.0,5.2,.22); collider(cx-2.5,cz, .22,4);
+  collider(cx+2.5,cz,.22,4);
+  collider(cx-1.675,cz+2,1.85,.22); collider(cx+1.675,cz+2,1.85,.22);
+  collider(cx,cz-2.1,5.2,.18); // rear wall thickness
+  return g;
+}
+const houseSpots=[[-12,-12],[0,-17],[12,-12],[-17,0],[17,0],[-12,14],[0,18],[13,14]];
+houseSpots.forEach(([x,z],i)=>makeHouse(x,z,i));
+
+// Small coherent village props.
+function tree(x:number,z:number){
+  const group=new THREE.Group(); exterior.add(group); group.position.set(x,0,z);
+  addBox(group,.28,1.15,.28,mat(0x60452f),0,.57,0);
+  const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(.9,0),mat(0x3e6942)); crown.position.y=1.55; group.add(crown);
+  const crown2=new THREE.Mesh(new THREE.IcosahedronGeometry(.55,0),mat(0x5a8048)); crown2.position.set(.35,1.9,.1); group.add(crown2);
+  collider(x,z,.8,.8);
+}
+[[-22,-20],[22,-19],[-23,18],[22,21],[-8,24],[8,-25]].forEach(([x,z])=>tree(x,z));
+for(let i=0;i<12;i++){
+  const x=(i%4-1.5)*1.6, z=(Math.floor(i/4)-1)*1.5;
+  const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.28,0),stoneMat); rock.position.set(x,.12,z); exterior.add(rock);
+}
+for(let i=0;i<4;i++){
+  const bench=new THREE.Group(); exterior.add(bench); bench.position.set(-5+i*3,0,5);
+  addBox(bench,1.4,.12,.38,woodMat,0,.55,0);
+  addBox(bench,1.4,.12,.38,woodMat,0,.82,-.12);
+  for(const x of [-.55,.55])addBox(bench,.12,.55,.12,trim,x,.28,0);
 }
 
-// Hackable objects are placed in the actual urban environment.
-type Device={group:THREE.Group;name:string;desc:string;kind:string;pos:THREE.Vector3;hacked:boolean};
+type Device={name:string;desc:string;kind:string;mesh:THREE.Group;hacked:boolean};
 const devices:Device[]=[];
-function addDevice(name:string,desc:string,kind:string,x:number,z:number){
- const g=new THREE.Group();
- box(g,kind==='camera'?new THREE.BoxGeometry(.55,.25,.25):new THREE.CylinderGeometry(.22,.3,.4,8),mat(0x303d49),0,.45,0);
- box(g,new THREE.SphereGeometry(.07,8,6),basic(0xff304f),.2,.52,-.12);
- const halo=box(g,new THREE.TorusGeometry(.48,.018,4,20),basic(0xff304f),0,.05,0);halo.rotation.x=Math.PI/2;
- g.position.set(x,0,z);scene.add(g);devices.push({group:g,name,desc,kind,pos:g.position.clone(),hacked:false});
+function addDevice(name:string,desc:string,x:number,z:number){
+ const g=new THREE.Group(); exterior.add(g); g.position.set(x,0,z);
+ addBox(g,.38,.35,.3,mat(0x35424b),0,.35,0);
+ addBox(g,.16,.12,.04,flat(0xff4964),0,.39,.18);
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(.42,.035,4,12),flat(0xff4964)); ring.rotation.x=Math.PI/2; ring.position.y=.08; g.add(ring);
+ devices.push({name,desc,kind:'node',mesh:g,hacked:false});
 }
-addDevice('CAM-04 // CCTV','Câmera urbana. Ao assumir o feed, você amplia o campo de visão.','camera',-5,-7);
-addDevice('NODE-17 // ACCESS POINT','Nó de rede público que revela conexões próximas.','node',7,4);
-addDevice('VEH-09 // AUTONOMOUS','Veículo conectado com módulos de bordo simulados.','car',-13,8);
-addDevice('DRN-02 // PATROL','Drone de patrulha com sensores e feed de vídeo.','drone',13,-12);
-addDevice('MOB-21 // DEVICE','Celular detectado nas proximidades.','phone',3,-15);
-let facing=0,active:Device|null=null,cameraHacked=false;
-const keys=new Set<string>();let touchForward=0,touchSide=0;
-const loginButton=document.getElementById('login') as HTMLButtonElement;
-if(loginButton){loginButton.addEventListener('click',async()=>{try{const user=await signInGoogle();loginButton.textContent=user.displayName||'CONECTADO';notify('IDENTIDADE AUTENTICADA')}catch(error){notify(error instanceof Error?error.message:'Falha no login Google')}});if(!firebaseReady)loginButton.title='Configure .env.local com as credenciais do Firebase';watchUser(user=>{if(user&&loginButton)loginButton.textContent=user.displayName||'CONECTADO'})}
-function notify(s:string){const t=el('toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2400)}
-function selectDevice(d:Device|null){active=d;el('hint').textContent=d?'[ E ] INTERAGIR · '+d.name:''}
-function openDevice(d:Device){active=d;el('device-name').textContent=d.name;el('device-desc').textContent=d.desc;el('device').classList.add('open')}
-function closePanels(){el('device').classList.remove('open');el('puzzle').classList.remove('open')}
-function startPuzzle(){if(!active)return;el('device').classList.remove('open');el('puzzle').classList.add('open');const values=['07','03','19','11','23','02'],root=el('sequence');root.innerHTML='';const chosen:string[]=[];(window as any).__chosen=chosen;values.forEach(v=>{const b=document.createElement('button');b.textContent=v;b.className='packet';b.onclick=()=>{if(chosen.includes(v)){chosen.splice(chosen.indexOf(v),1);b.classList.remove('chosen')}else if(chosen.length<4){chosen.push(v);b.classList.add('chosen')}el('feedback').textContent=chosen.join(' → ')||'03 → 11 → 07 → 19'};root.append(b)});el('feedback').textContent='SELECIONE: 03 → 11 → 07 → 19'}
-function hack(){if(!active)return;active.hacked=true;active.group.traverse(o=>{if(o instanceof THREE.Mesh){const m=o.material;if(m instanceof THREE.MeshBasicMaterial)m.color.set(0x27e6a0)}});el('puzzle').classList.remove('open');notify('ACESSO CONCEDIDO // '+active.name);if(active.kind==='camera'){cameraHacked=true;scene.fog=new THREE.FogExp2(0x080d14,.008);lamp.distance=42;el('mission-status').textContent='CONCLUÍDO: câmera comprometida · visão expandida';el('mission-status').classList.add('done')}selectDevice(active)}
-el('hack').addEventListener('click',startPuzzle);el('validate').addEventListener('click',()=>{const a=(window as any).__chosen as string[];if(a.join(',')==='03,11,07,19')hack();else{el('feedback').textContent='ACESSO NEGADO · SEQUÊNCIA INCORRETA';notify('FALHA DE AUTENTICAÇÃO')}});
-el('close-device').addEventListener('click',closePanels);el('close-puzzle').addEventListener('click',closePanels);
-function scan(){const nearest=devices.filter(d=>d.pos.distanceTo(player.position)<15).sort((a,b)=>a.pos.distanceTo(player.position)-b.pos.distanceTo(player.position))[0];if(nearest){selectDevice(nearest);notify('SINAL DETECTADO: '+nearest.name)}else notify('NENHUM SINAL NO ALCANCE')}
-el('scan').addEventListener('click',scan);
-addEventListener('keydown',e=>{keys.add(e.key.toLowerCase());if(e.key.toLowerCase()==='e'&&active)openDevice(active);if(e.key.toLowerCase()==='r')scan();if(e.key==='Escape')closePanels()});
-addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-document.querySelectorAll<HTMLButtonElement>('[data-key]').forEach(b=>{const k=b.dataset.key!;const update=(on:boolean)=>{if(k==='w')touchForward=on?1:0;if(k==='s')touchForward=on?-1:0;if(k==='a')touchSide=on?-1:0;if(k==='d')touchSide=on?1:0};b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);update(true)});b.addEventListener('pointerup',()=>update(false));b.addEventListener('pointercancel',()=>update(false))});
-let dragging=false,lastX=0;renderer.domElement.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'){dragging=true;lastX=e.clientX}});addEventListener('pointerup',()=>dragging=false);renderer.domElement.addEventListener('pointermove',e=>{if(dragging){facing-=(e.clientX-lastX)*.006;lastX=e.clientX;player.rotation.y=facing}});
+addDevice('CAM-04 // CCTV','Câmera de segurança da vila. O feed revela uma área maior.',-5,-4);
+addDevice('NODE-17 // ACCESS POINT','Ponto de acesso da rede local.',5,4);
+addDevice('TERM-03 // MERCHANT','Terminal de pagamento da loja.',13,2);
+
+const npcModels:ReturnType<typeof makePerson>[]=[];
+for(let i=0;i<7;i++){
+ const npc=makePerson([0x9a6047,0x526b55,0x52627a,0x8b794d][i%4],[0x34333b,0x4a4037,0x293642][i%3],[0xc28a68,0x8f624b,0xd3a47e][i%3],0x382a25,.94);
+ npc.root.position.set(-8+i*2.7,0,i%2?7:-7); exterior.add(npc.root); npcModels.push(npc);
+}
+
+let facing=0,activeDevice:Device|null=null;
+const keys=new Set<string>();
+let touchForward=0,touchSide=0;
+let lastMove=0;
+function notify(message:string){const toast=$('toast');toast.textContent=message;toast.classList.add('show');window.setTimeout(()=>toast.classList.remove('show'),2100)}
+function setHint(message:string){$('hint').textContent=message}
+function openHouse(house:typeof houseTriggers[number]){
+ insideHouse=house; exterior.visible=false; interiorRoot.visible=true;
+ houseTriggers.forEach(h=>h.interior.visible=h===house);
+ player.position.set(0,0,3.1); player.rotation.y=Math.PI;
+ setHint('E · SAIR DA CASA'); notify('ENTROU: '+house.name);
+}
+function exitHouse(){if(!insideHouse)return;insideHouse=null;interiorRoot.visible=false;exterior.visible=true;player.position.set(0,0,3.3);setHint('');notify('VOCÊ SAIU DO INTERIOR')}
+function currentColliders(){
+ if(insideHouse){
+  return [
+   new THREE.Box3(new THREE.Vector3(-4.5,0,-4.5),new THREE.Vector3(4.5,2.8,-4.3)),
+   new THREE.Box3(new THREE.Vector3(-4.5,0,-4.5),new THREE.Vector3(-4.3,2.8,4.5)),
+   new THREE.Box3(new THREE.Vector3(4.3,0,-4.5),new THREE.Vector3(4.5,2.8,4.5)),
+   new THREE.Box3(new THREE.Vector3(-4.5,0,4.3),new THREE.Vector3(4.5,2.8,4.5))
+  ];
+ }
+ return staticColliders;
+}
+function blocked(x:number,z:number){
+ const radius=.24;
+ return currentColliders().some(b=>x+radius>b.min.x&&x-radius<b.max.x&&z+radius>b.min.z&&z-radius<b.max.z);
+}
+function movePlayer(dx:number,dz:number){
+ const nx=player.position.x+dx,nz=player.position.z+dz;
+ // Axis-separated resolution prevents corner snagging and tunnelling at normal walk speeds.
+ if(!blocked(nx,player.position.z))player.position.x=nx;
+ if(!blocked(player.position.x,nz))player.position.z=nz;
+ if(!insideHouse){player.position.x=THREE.MathUtils.clamp(player.position.x,-42,42);player.position.z=THREE.MathUtils.clamp(player.position.z,-42,42)}
+ else {player.position.x=THREE.MathUtils.clamp(player.position.x,-4,4);player.position.z=THREE.MathUtils.clamp(player.position.z,-4,4)}
+}
+function nearestHouse(){
+ if(insideHouse)return null;
+ return houseTriggers.find(h=>Math.hypot(player.position.x-h.x,player.position.z-(h.z+2.7))<1.35)??null;
+}
+function nearestDevice(){
+ if(insideHouse)return null;
+ return devices.map(d=>({d,dist:d.mesh.position.distanceTo(player.position)})).filter(x=>x.dist<2.1).sort((a,b)=>a.dist-b.dist)[0]?.d??null;
+}
+function scan(){
+ const d=devices.map(v=>({v,dist:v.mesh.position.distanceTo(player.position)})).sort((a,b)=>a.dist-b.dist)[0];
+ if(d&&d.dist<12){activeDevice=d.v;notify('SINAL: '+d.v.name)}else notify('NENHUM SINAL PRÓXIMO');
+}
+function openDevice(d:Device){
+ activeDevice=d;$('device-name').textContent=d.name;$('device-desc').textContent=d.desc;$('device').classList.add('open');
+}
+function closePanels(){$('device').classList.remove('open');$('puzzle').classList.remove('open')}
+function startPuzzle(){
+ if(!activeDevice)return;
+ $('device').classList.remove('open');$('puzzle').classList.add('open');
+ const values=['07','03','19','11','23','02'];const root=$('sequence');root.innerHTML='';
+ const selected:string[]=[];(window as any).__sequence=selected;
+ values.forEach(v=>{const b=document.createElement('button');b.textContent=v;b.className='packet';b.onclick=()=>{const i=selected.indexOf(v);if(i>=0){selected.splice(i,1);b.classList.remove('chosen')}else if(selected.length<4){selected.push(v);b.classList.add('chosen')}$('feedback').textContent=selected.join(' → ')||'03 → 11 → 07 → 19'};root.append(b)});
+ $('feedback').textContent='SELECIONE: 03 → 11 → 07 → 19';
+}
+function hack(){
+ if(!activeDevice)return;activeDevice.hacked=true;
+ activeDevice.mesh.traverse(o=>{if(o instanceof THREE.Mesh&&o.material instanceof THREE.MeshBasicMaterial)o.material.color.set(0x38e0a0)});
+ $('puzzle').classList.remove('open');$('mission-status').textContent='CONCLUÍDO: primeiro dispositivo comprometido';$('mission-status').classList.add('done');
+ notify('ACESSO CONCEDIDO // '+activeDevice.name);
+}
+$('hack').addEventListener('click',startPuzzle);
+$('validate').addEventListener('click',()=>{const s=(window as any).__sequence as string[];if(s.join(',')==='03,11,07,19')hack();else{$('feedback').textContent='ACESSO NEGADO · SEQUÊNCIA INCORRETA';notify('FALHA DE AUTENTICAÇÃO')}});
+$('close-device').addEventListener('click',closePanels);$('close-puzzle').addEventListener('click',closePanels);
+$('scan').addEventListener('click',scan);
+const login=$('login') as HTMLButtonElement;
+login.addEventListener('click',async()=>{try{const user=await signInGoogle();login.textContent=user.displayName||'CONECTADO';notify('IDENTIDADE AUTENTICADA')}catch(e){notify(e instanceof Error?e.message:'Falha no login')}});
+if(!firebaseReady)login.title='Configure as credenciais Firebase em .env.local';
+watchUser(user=>{if(user)login.textContent=user.displayName||'CONECTADO'});
+
+function interact(){
+ if(insideHouse){exitHouse();return}
+ const house=nearestHouse();if(house){openHouse(house);return}
+ const d=nearestDevice();if(d){openDevice(d);return}
+ scan();
+}
+window.addEventListener('keydown',e=>{
+ const k=e.key.toLowerCase();keys.add(k);
+ if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();
+ if(k==='e'&&!e.repeat)interact();if(k==='r'&&!e.repeat)scan();if(k==='escape')closePanels();
+});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+document.querySelectorAll<HTMLButtonElement>('[data-key]').forEach(button=>{
+ const k=button.dataset.key!;
+ button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);keys.add(k)});
+ const release=()=>keys.delete(k);
+ button.addEventListener('pointerup',release);button.addEventListener('pointercancel',release);button.addEventListener('lostpointercapture',release);
+});
+
+let dragging=false,lastX=0;
+canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'){dragging=true;lastX=e.clientX}});
+window.addEventListener('pointerup',()=>dragging=false);
+canvas.addEventListener('pointermove',e=>{if(dragging){facing-=(e.clientX-lastX)*.008;lastX=e.clientX}});
 let last=performance.now();
-function loop(now:number){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05);last=now;
- const f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'))+touchForward,s=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'))+touchSide;
- const v=new THREE.Vector3(s,0,-f);if(v.lengthSq()){v.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),facing);player.position.addScaledVector(v,dt*5);facing=Math.atan2(-v.x,-v.z);player.rotation.y=facing;const stride=now*.012;playerModel.legs[0].rotation.x=Math.sin(stride)*.65;playerModel.legs[1].rotation.x=-Math.sin(stride)*.65;playerModel.arms[0].rotation.x=-Math.sin(stride)*.45;playerModel.arms[1].rotation.x=Math.sin(stride)*.45}else{playerModel.legs.forEach(l=>l.rotation.x=THREE.MathUtils.damp(l.rotation.x,0,8,dt));playerModel.arms.forEach(a=>a.rotation.x=THREE.MathUtils.damp(a.rotation.x,0,8,dt))}
- player.position.x=THREE.MathUtils.clamp(player.position.x,-48,48);player.position.z=THREE.MathUtils.clamp(player.position.z,-48,48);
- pedestrians.forEach(p=>{const t=now*.001*p.speed+p.phase,dist=Math.sin(t)*22;p.model.root.position.copy(p.origin);if(p.route===0){p.model.root.position.x+=dist;p.model.root.rotation.y=dist>=0?Math.PI/2:-Math.PI/2}else{p.model.root.position.z+=dist;p.model.root.rotation.y=dist>=0?0:Math.PI};const swing=Math.sin(t*3)*.38;p.model.legs[0].rotation.x=swing;p.model.legs[1].rotation.x=-swing;p.model.arms[0].rotation.x=-swing*.6;p.model.arms[1].rotation.x=swing*.6});
- const target=new THREE.Vector3(player.position.x+Math.sin(facing)*8,7.2,player.position.z+Math.cos(facing)*9);camera.position.lerp(target,1-Math.exp(-dt*3.5));camera.lookAt(player.position.x,.8,player.position.z);
- const near=devices.filter(d=>d.pos.distanceTo(player.position)<3.4).sort((a,b)=>a.pos.distanceTo(player.position)-b.pos.distanceTo(player.position))[0]||null;if(near!==active)selectDevice(near);
- devices.forEach(d=>d.group.rotation.y+=dt*.2);renderer.render(scene,camera)}
-requestAnimationFrame(loop);
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5))});
-notify('BEM-VINDO À CIDADE.');
+function frame(now:number){
+ requestAnimationFrame(frame);const dt=Math.min((now-last)/1000,.04);last=now;
+ const forward=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
+ const side=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
+ const direction=new THREE.Vector3(side,0,-forward);
+ if(direction.lengthSq()>0){
+  direction.normalize();const c=Math.cos(facing),s=Math.sin(facing);
+  const dx=(direction.x*c-direction.z*s)*dt*3.1,dz=(direction.x*s+direction.z*c)*dt*3.1;
+  movePlayer(dx,dz);player.rotation.y=Math.atan2(-dx,-dz);lastMove=now;
+  const swing=Math.sin(now*.014)*.55;playerModel.legs[0].rotation.x=swing;playerModel.legs[1].rotation.x=-swing;
+  playerModel.arms[0].rotation.x=-swing*.55;playerModel.arms[1].rotation.x=swing*.55;
+ }else{
+  [...playerModel.legs,...playerModel.arms].forEach(l=>l.rotation.x=THREE.MathUtils.damp(l.rotation.x,0,10,dt));
+ }
+ npcModels.forEach((n,i)=>{const t=now*.00035+i*1.7;n.root.position.x=(-8+i*2.7)+Math.sin(t)*.8;n.root.position.z=(i%2?7:-7)+Math.cos(t)*.45;n.legs[0].rotation.x=Math.sin(t*5)*.25;n.legs[1].rotation.x=-Math.sin(t*5)*.25});
+ const target=new THREE.Vector3(player.position.x+13,17,player.position.z+13);
+ camera.position.lerp(target,1-Math.exp(-dt*5));camera.lookAt(player.position.x,0,player.position.z);
+ if(insideHouse){setHint('E · SAIR DA CASA')}
+ else{
+  const h=nearestHouse(),d=nearestDevice();
+  if(h)setHint('E · ENTRAR: '+h.name);
+  else if(d)setHint('E · INTERAGIR: '+d.name);
+  else setHint('WASD · MOVER     R · SCAN');
+ }
+ renderer.render(scene,camera);
+}
+requestAnimationFrame(frame);
+window.addEventListener('resize',()=>{ /* Fixed internal resolution preserves crisp pixels at every viewport size. */ });
+notify('BEM-VINDO À VILA // EXPLORE E INTERAJA');
